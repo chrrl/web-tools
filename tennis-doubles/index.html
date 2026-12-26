@@ -163,7 +163,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-semibold text-slate-700">メンバー名（任意）</h3>
-            <p class="text-xs text-slate-500">未入力の枠は自動で「A」「B」「C」…として割り当てられます。</p>
+            <p class="text-xs text-slate-500">未入力の枠は自動で「A」「B」「C」…として割り当てられます。入力した名前はこの端末のブラウザにだけ保存され、サーバーには送られません。</p>
           </div>
           <div class="flex items-center gap-2">
             <button type="button" id="toggleBulkBtn" class="text-xs font-medium text-court-700 bg-court-50 hover:bg-court-100 px-3 py-1.5 rounded-lg transition">
@@ -612,8 +612,47 @@
       const bulkTextarea = $('bulkTextarea');
       const resultSection = $('resultSection');
 
+      // 名前と参加人数は、この端末のブラウザ（localStorage）にだけ保存する。
+      // サーバーには送信されず、他の人がページを開いても見えない。
+      const STORAGE_KEY = 'tennis-doubles-members-v1';
+      function loadSavedMembers() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return null;
+          const data = JSON.parse(raw);
+          if (!data || !Array.isArray(data.names)) return null;
+          return data;
+        } catch (e) {
+          return null;
+        }
+      }
+      function saveMembers() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            playerCount: getPlayerCount(),
+            names: memberNames,
+          }));
+        } catch (e) {
+          // 保存できない環境（プライベートモード等）では黙って諦める
+        }
+      }
+      function clearSavedMembers() {
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (e) { /* ignore */ }
+      }
+
+      const savedMembers = loadSavedMembers();
       let currentBalance = 'variety';
       let memberNames = new Array(15).fill('');
+      if (savedMembers) {
+        savedMembers.names.slice(0, 15).forEach((name, i) => {
+          memberNames[i] = typeof name === 'string' ? name : '';
+        });
+        if (savedMembers.playerCount) {
+          playerCountInput.value = Math.min(15, Math.max(5, parseInt(savedMembers.playerCount, 10) || 6));
+        }
+      }
       let lastSchedule = null;
       let lastNames = [];
       let toastTimer = null;
@@ -668,6 +707,7 @@
         memberInputsGrid.querySelectorAll('input[data-index]').forEach((input) => {
           input.addEventListener('input', () => {
             memberNames[Number(input.dataset.index)] = input.value;
+            saveMembers();
           });
         });
       }
@@ -677,6 +717,7 @@
         matchCountInput.value = getMatchCount();
         updateHints();
         if (changedPlayerCount) renderMemberInputs();
+        saveMembers();
       }
 
       // 人数・試合数のステッパーと入力
@@ -766,7 +807,9 @@
 
       $('clearNamesBtn').addEventListener('click', () => {
         memberNames = new Array(15).fill('');
+        clearSavedMembers();
         renderMemberInputs();
+        showToast('名前をクリアしました（保存データも削除）');
       });
 
       // 表示名の解決（未入力は A, B, C…）
