@@ -257,11 +257,13 @@
 
         <!-- タブ1: 試合スケジュール -->
         <div id="panelMatches" class="p-4 sm:p-5">
-          <div id="reconsiderPrompt" class="hidden mb-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-2">
-            <p id="reconsiderText" class="text-sm text-amber-900 font-medium"></p>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="reconsiderYesBtn" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition active:scale-95">以降の試合を再検討する</button>
-              <button type="button" id="reconsiderNoBtn" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold transition active:scale-95">このままにする</button>
+          <div id="reconsiderPrompt" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="reconsiderText">
+            <div class="bg-white rounded-2xl shadow-xl border border-amber-200 px-5 py-5 space-y-4 max-w-sm w-full">
+              <p id="reconsiderText" class="text-sm text-slate-800 font-medium leading-relaxed"></p>
+              <div class="flex flex-col gap-2">
+                <button type="button" id="reconsiderYesBtn" class="w-full px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition active:scale-95">以降の試合を再検討する</button>
+                <button type="button" id="reconsiderNoBtn" class="w-full px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 text-sm font-semibold transition active:scale-95">このままにする</button>
+              </div>
             </div>
           </div>
           <div id="matchesList" class="space-y-3">
@@ -1225,6 +1227,7 @@
       function showReconsiderPrompt(idx) {
         if (idx >= lastSchedule.length - 1) {
           $('reconsiderPrompt').classList.add('hidden');
+        $('reconsiderPrompt').classList.remove('flex');
           pendingReconsiderIdx = null;
           return;
         }
@@ -1234,6 +1237,7 @@
           `第${idx + 1}試合の出場者を変更しました。第${idx + 2}試合以降の組み合わせを、この変更を踏まえて作り直しますか？`
           + (hasLaterScores ? '（作り直すと、以降の試合に入力済みのスコアは消えます）' : '');
         $('reconsiderPrompt').classList.remove('hidden');
+        $('reconsiderPrompt').classList.add('flex');
       }
       $('matchesList').addEventListener('click', (event) => {
         const btn = event.target.closest('button[data-edit-match]');
@@ -1266,6 +1270,7 @@
       });
       $('reconsiderNoBtn').addEventListener('click', () => {
         $('reconsiderPrompt').classList.add('hidden');
+        $('reconsiderPrompt').classList.remove('flex');
         pendingReconsiderIdx = null;
         showToast('以降の組み合わせはそのままにしました');
       });
@@ -1280,6 +1285,7 @@
         lastSeed = String(seed);
         seedInput.value = seed;
         $('reconsiderPrompt').classList.add('hidden');
+        $('reconsiderPrompt').classList.remove('flex');
         pendingReconsiderIdx = null;
         saveResult(lastSeed);
         renderMatches(lastSchedule, lastNames);
