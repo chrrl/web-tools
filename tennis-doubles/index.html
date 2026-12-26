@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>テニスダブルス 組み合わせメーカー</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+          colors: {
+            court: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              200: '#a7f3d0',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              800: '#065f46',
+              900: '#064e3b',
+            },
+            ball: {
+              300: '#bef264',
+              400: '#a3e635',
+              500: '#84cc16',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* スムーズなスクロールと細部の調整 */
+    html {
+      scroll-behavior: smooth;
+    }
+    .toast-enter {
+      animation: toastSlideUp 0.25s ease-out forwards;
+    }
+    @keyframes toastSlideUp {
+      from { opacity: 0; transform: translate(-50%, 16px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col selection:bg-court-200 selection:text-court-900">
+
+  <!-- ヘッダー -->
+  <header class="bg-gradient-to-r from-court-700 via-court-600 to-teal-600 text-white shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-5 sm:px-6 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <!-- テニスボール SVG アイコン -->
+        <div class="w-10 h-10 rounded-full bg-ball-400 text-court-900 flex items-center justify-center shadow-inner shrink-0">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M5.6 5.6c2.5 2.5 2.5 10.3 0 12.8"/>
+            <path d="M18.4 5.6c-2.5 2.5-2.5 10.3 0 12.8"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight">テニスダブルス 組み合わせメーカー</h1>
+          <p class="text-xs sm:text-sm text-court-100">重複回避＆休憩等間隔でランダムに試合を自動編成</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6 sm:px-6 space-y-6">
+
+    <!-- 設定パネル -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 sm:p-6 space-y-6">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+          <span class="w-2 h-6 bg-court-500 rounded-full inline-block"></span>
+          基本設定
+        </h2>
+        <span class="text-xs text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">1コート / 4人出場</span>
+      </div>
+
+      <!-- 人数・試合数 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+        <!-- 参加人数 -->
+        <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <label for="playerCount" class="text-sm font-semibold text-slate-700">参加人数</label>
+            <span class="text-xs text-slate-500">5〜15人</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="decPlayers" aria-label="人数を減らす" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-lg hover:bg-slate-100 active:scale-95 transition flex items-center justify-center shadow-xs">−</button>
+            <input type="number" id="playerCount" min="5" max="15" value="6" class="w-full h-11 text-center font-bold text-lg bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-court-500">
+            <button type="button" id="incPlayers" aria-label="人数を増やす" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-lg hover:bg-slate-100 active:scale-95 transition flex items-center justify-center shadow-xs">＋</button>
+          </div>
+          <p class="text-xs text-slate-500 mt-2">1試合あたりの休憩人数：<span id="restCountHint" class="font-semibold text-court-700">2人</span></p>
+        </div>
+
+        <!-- 試合数 -->
+        <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <label for="matchCount" class="text-sm font-semibold text-slate-700">試合数</label>
+            <span class="text-xs text-slate-500">1〜50試合</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="decMatches" aria-label="試合数を減らす" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-lg hover:bg-slate-100 active:scale-95 transition flex items-center justify-center shadow-xs">−</button>
+            <input type="number" id="matchCount" min="1" max="50" value="10" class="w-full h-11 text-center font-bold text-lg bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-court-500">
+            <button type="button" id="incMatches" aria-label="試合数を増やす" class="w-11 h-11 rounded-xl bg-white border border-slate-200 text-slate-700 font-bold text-lg hover:bg-slate-100 active:scale-95 transition flex items-center justify-center shadow-xs">＋</button>
+          </div>
+          <p class="text-xs text-slate-500 mt-2">1人あたりの平均出場：<span id="avgPlayHint" class="font-semibold text-court-700">約6.7試合</span></p>
+        </div>
+      </div>
+
+      <!-- 優先度バランス & 乱数シード -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- 優先度バランス -->
+        <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-100">
+          <label class="block text-sm font-semibold text-slate-700 mb-2">最適化バランス</label>
+          <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="最適化バランス">
+            <button type="button" data-balance="variety" class="balance-btn active py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold border transition text-center bg-court-600 text-white border-court-600 shadow-xs">
+              標準 (①＞②)
+              <span class="block text-[10px] font-normal opacity-90 mt-0.5">重複回避優先</span>
+            </button>
+            <button type="button" data-balance="balanced" class="balance-btn py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold border transition text-center bg-white text-slate-600 border-slate-200 hover:bg-slate-100">
+              バランス型
+              <span class="block text-[10px] font-normal opacity-75 mt-0.5">両方ほどよく</span>
+            </button>
+            <button type="button" data-balance="rest" class="balance-btn py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold border transition text-center bg-white text-slate-600 border-slate-200 hover:bg-slate-100">
+              休憩均等重視
+              <span class="block text-[10px] font-normal opacity-75 mt-0.5">間隔を厳格に</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 乱数シード設定 -->
+        <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <label for="seedInput" class="text-sm font-semibold text-slate-700">乱数シード</label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input type="checkbox" id="autoSeedToggle" checked class="w-4 h-4 rounded text-court-600 focus:ring-court-500 border-slate-300">
+              <span class="text-xs font-medium text-slate-600">時刻＋小数点以下で自動生成</span>
+            </label>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="seedInput" placeholder="例: 1734900000123.4567" class="w-full h-10 px-3 text-sm font-mono bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-court-500 disabled:bg-slate-100 disabled:text-slate-500">
+            <button type="button" id="generateSeedBtn" title="現在時刻から新しいシードを生成" class="shrink-0 px-3 h-10 rounded-xl bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-court-700 text-xs font-semibold transition active:scale-95">
+              更新
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 mt-1.5">同じシード値を手動指定すると、完全に同じ組み合わせを再現できます。</p>
+        </div>
+      </div>
+
+      <!-- メンバー名入力 -->
+      <div class="space-y-3 pt-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-700">メンバー名（任意）</h3>
+            <p class="text-xs text-slate-500">未入力の枠は自動で「A」「B」「C」…として割り当てられます。</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" id="toggleBulkBtn" class="text-xs font-medium text-court-700 bg-court-50 hover:bg-court-100 px-3 py-1.5 rounded-lg transition">
+              一括入力
+            </button>
+            <button type="button" id="clearNamesBtn" class="text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition">
+              全員クリア
+            </button>
+          </div>
+        </div>
+
+        <!-- 一括入力エリア（折りたたみ） -->
+        <div id="bulkInputContainer" class="hidden bg-court-50/60 border border-court-200 rounded-xl p-3 space-y-2">
+          <label for="bulkTextarea" class="block text-xs font-medium text-court-900">改行・カンマ・スペース区切りで名前を貼り付けてください</label>
+          <textarea id="bulkTextarea" rows="3" placeholder="例:&#10;佐藤&#10;鈴木&#10;高橋" class="w-full p-2.5 text-sm bg-white border border-court-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500"></textarea>
+          <div class="flex justify-end gap-2">
+            <button type="button" id="cancelBulkBtn" class="text-xs px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-200/70 transition">閉じる</button>
+            <button type="button" id="applyBulkBtn" class="text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-court-600 text-white hover:bg-court-700 transition">枠に反映する</button>
+          </div>
+        </div>
+
+        <!-- 個別名前入力グリッド -->
+        <div id="memberInputsGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+          <!-- JSで動的生成 -->
+        </div>
+      </div>
+
+      <!-- 実行ボタン -->
+      <div class="pt-2 flex flex-col sm:flex-row gap-3">
+        <button type="button" id="generateBtn" class="flex-1 py-3.5 px-6 rounded-xl bg-court-600 hover:bg-court-700 active:scale-[0.99] text-white font-bold text-base shadow-sm hover:shadow transition flex items-center justify-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 3 19 12 5 21 5 3"/>
+          </svg>
+          組み合わせを作成する
+        </button>
+      </div>
+    </section>
+
+    <!-- 結果表示エリア -->
+    <section id="resultSection" class="hidden space-y-4">
+      <!-- 結果ヘッダー・アクションバー -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-base sm:text-lg font-bold text-slate-800">作成された組み合わせ</h2>
+            <span id="resultSummaryBadge" class="text-xs font-semibold bg-court-100 text-court-800 px-2.5 py-0.5 rounded-full"></span>
+          </div>
+          <p class="text-xs text-slate-500 font-mono">
+            使用シード: <span id="usedSeedDisplay" class="text-slate-700 font-semibold select-all"></span>
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="reshuffleBtn" class="flex-1 sm:flex-none py-2.5 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-sm transition active:scale-95 flex items-center justify-center gap-1.5">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>
+            </svg>
+            再シャッフル
+          </button>
+          <button type="button" id="copyBtn" class="flex-1 sm:flex-none py-2.5 px-4 rounded-xl bg-court-600 hover:bg-court-700 text-white font-semibold text-sm transition active:scale-95 flex items-center justify-center gap-1.5 shadow-xs">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            共有用にコピー
+          </button>
+        </div>
+      </div>
+
+      <!-- タブナビゲーション -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+        <div class="flex border-b border-slate-200 bg-slate-50/70">
+          <button type="button" id="tabMatches" class="flex-1 py-3.5 px-4 text-sm font-bold text-court-700 border-b-2 border-court-600 bg-white transition">
+            試合スケジュール
+          </button>
+          <button type="button" id="tabStats" class="flex-1 py-3.5 px-4 text-sm font-semibold text-slate-500 hover:text-slate-700 border-b-2 border-transparent transition">
+            統計・休憩バランス確認
+          </button>
+        </div>
+
+        <!-- タブ1: 試合スケジュール -->
+        <div id="panelMatches" class="p-4 sm:p-5">
+          <div id="matchesList" class="space-y-3">
+            <!-- JSで動的生成 -->
+          </div>
+        </div>
+
+        <!-- タブ2: 統計・休憩バランス確認 -->
+        <div id="panelStats" class="hidden p-4 sm:p-5 space-y-5">
+          <!-- サマリー指標 -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-100 text-center">
+              <div class="text-xs text-slate-500 mb-1">完全同一試合</div>
+              <div id="statExactDup" class="text-xl font-bold text-slate-800">0回</div>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-100 text-center">
+              <div class="text-xs text-slate-500 mb-1">ペア重複回数</div>
+              <div id="statPairDup" class="text-xl font-bold text-slate-800">0回</div>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-100 text-center">
+              <div class="text-xs text-slate-500 mb-1">出場回数の最大差</div>
+              <div id="statPlayDiff" class="text-xl font-bold text-slate-800">0試合</div>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-3.5 border border-slate-100 text-center">
+              <div class="text-xs text-slate-500 mb-1">連続休憩の発生</div>
+              <div id="statConsecRest" class="text-xl font-bold text-slate-800">0回</div>
+            </div>
+          </div>
+
+          <!-- プレイヤー別統計テーブル -->
+          <div class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs">
+                  <th class="py-3 px-3.5 font-semibold whitespace-nowrap">メンバー</th>
+                  <th class="py-3 px-3 font-semibold text-center whitespace-nowrap">出場</th>
+                  <th class="py-3 px-3 font-semibold text-center whitespace-nowrap">休憩</th>
+                  <th class="py-3 px-3.5 font-semibold whitespace-nowrap">休憩した試合番号（等間隔の確認）</th>
+                </tr>
+              </thead>
+              <tbody id="statsTableBody" class="divide-y divide-slate-100">
+                <!-- JSで動的生成 -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- フッター -->
+  <footer class="text-center py-6 text-xs text-slate-400">
+    テニスダブルス 組み合わせメーカー &mdash; 全候補評価型スケジューラ
+  </footer>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-sm font-medium px-5 py-3 rounded-xl shadow-lg hidden z-50 flex items-center gap-2">
+    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-ball-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="20 6 9 17 4 12"/>
+    </svg>
+    <span id="toastMessage">コピーしました</span>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * テニスダブルス 組み合わせメーカー - コアロジック & UI制御
+     * =========================================================================
+     */
+
+    // -------------------------------------------------------------------------
+    // 1. シード付き疑似乱数生成器 (xmur3 ハッシュ + Mulberry32)
+    // -------------------------------------------------------------------------
+    function xmur3(str) {
+      let h = 1779033703 ^ str.length;
+      for (let i = 0; i < str.length; i++) {
+        h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+        h = (h << 13) | (h >>> 19);
+      }
+      return function() {
+        h = Math.imul(h ^ (h >>> 16), 2246822507);
+        h = Math.imul(h ^ (h >>> 13), 3266489909);
+        return (h ^= h >>> 16) >>> 0;
+      };
+    }
+
+    function mulberry32(a) {
+      return function() {
+        let t = (a += 0x6D2B79F5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function createSeededRandom(seedStr) {
+      const seedFn = xmur3(String(seedStr));
+      return mulberry32(seedFn());
+    }
+
+    /**
+     * 現在時刻（ミリ秒）＋ performance.now() の小数点以下を組み合わせて
+     * 高精度なシード文字列を生成する
+     */
+    function generateTimeSeed() {
+      const nowMs = Date.now();
+      const perf = typeof performance !== 'undefined' ? performance.now() : Math.random() * 1000;
+      const frac = (perf % 1).toFixed(4).substring(2); // 小数点以下4桁
+      return `${nowMs}.${frac}`;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. ダブルス組み合わせ最適化アルゴリズム
+    // -------------------------------------------------------------------------
+
+    /**
+     * N人から4人を選び、3通りのペア分けをすべて列挙する
+     * (N=15のとき C(15,4)*3 = 4,095通り。高速に全探索可能)
+     */
+    function generateAllMatchCandidates(n) {
+      const candidates = [];
+      for (let a = 0; a < n - 3; a++) {
+        for (let b = a + 1; b < n - 2; b++) {
+          for (let c = b + 1; c < n - 1; c++) {
+            for (let d = c + 1; d < n; d++) {
+              // 3通りのペア分け
+              // matchKey はペアの順序を入れ替えても同じになるよう正規化する
+              const pairings = [
+                [[a, b], [c, d]],
+                [[a, c], [b, d]],
+                [[a, d], [b, c]]
+              ];
+              for (const [p1, p2] of pairings) {
+                const pairKey1 = `${p1[0]}-${p1[1]}`;
+                const pairKey2 = `${p2[0]}-${p2[1]}`;
+                const sortedKeys = [pairKey1, pairKey2].sort();
+                candidates.push({
+                  p1: p1,
+                  p2: p2,
+                  players: [a, b, c, d],
+                  pairKey1: pairKey1,
+                  pairKey2: pairKey2,
+                  matchKey: `${sortedKeys[0]}_vs_${sortedKeys[1]}`
+                });
+              }
+            }
+          }
+        }
+      }
+      return candidates;
+    }
+
+    // 最適化バランスごとのペナルティ重み
+    const BALANCE_WEIGHTS = {
+      // 標準: 完全同一試合・ペア重複の回避を最優先 (①＞②)
+      variety: {
+        exact: 100000, pair: 500, opponent: 40,
+        playBalance: 60, consecutiveRest: 120, restInterval: 30,
+        playStreak: 8, random: 20
+      },
+      // バランス型: 重複回避と休憩の均等さをほどよく両立
+      balanced: {
+        exact: 100000, pair: 250, opponent: 20,
+        playBalance: 300, consecutiveRest: 300, restInterval: 80,
+        playStreak: 25, random: 20
+      },
+      // 休憩均等重視: 連続休憩を避け、休憩間隔を厳格にそろえる
+      rest: {
+        exact: 20000, pair: 80, opponent: 5,
+        playBalance: 100, consecutiveRest: 800, restInterval: 200,
+        playStreak: 60, random: 10
+      }
+    };
+
+    /**
+     * 全候補を毎試合スコアリングし、最もペナルティの小さい候補を貪欲に選ぶ。
+     * rng はシード付き乱数。同点付近の候補は乱数でばらけるため、
+     * シードが変われば結果が変わり、同じシードでは完全に再現する。
+     */
+    function generateSchedule(playerCount, matchCount, balance, rng) {
+      const n = playerCount;
+      const weights = BALANCE_WEIGHTS[balance] || BALANCE_WEIGHTS.variety;
+      const candidates = generateAllMatchCandidates(n);
+      const idealRestGap = n / (n - 4); // 休憩と次の休憩の理想間隔（試合数）
+
+      const playCount = new Array(n).fill(0);
+      const lastRestMatch = new Array(n).fill(-1); // 直近に休憩した試合番号 (0始まり)
+      const playStreak = new Array(n).fill(0);     // 連続出場数
+      const restedPrevMatch = new Array(n).fill(false);
+      const matchKeyCounts = new Map();
+      const pairCounts = new Map();
+      const opponentCounts = new Map();
+
+      const pairKeyOf = (x, y) => (x < y ? `${x}-${y}` : `${y}-${x}`);
+      const schedule = [];
+
+      for (let m = 0; m < matchCount; m++) {
+        const idealPlay = ((m + 1) * 4) / n; // この試合終了時点の理想出場回数
+        let best = null;
+        let bestScore = Infinity;
+
+        for (const cand of candidates) {
+          const playing = new Set(cand.players);
+          let score = 0;
+
+          // ① 完全同一試合の重複（最重ペナルティ）
+          score += (matchKeyCounts.get(cand.matchKey) || 0) * weights.exact;
+
+          // ① ペア重複（回数が増えるほど重く）
+          const pc1 = pairCounts.get(cand.pairKey1) || 0;
+          const pc2 = pairCounts.get(cand.pairKey2) || 0;
+          score += (pc1 * pc1 + pc2 * pc2) * weights.pair;
+
+          // ① 対戦相手の重複
+          let oppScore = 0;
+          for (const x of cand.p1) {
+            for (const y of cand.p2) {
+              const oc = opponentCounts.get(pairKeyOf(x, y)) || 0;
+              oppScore += oc * oc;
+            }
+          }
+          score += oppScore * weights.opponent;
+
+          // 出場回数の偏り（この試合後の理想値からのずれ）
+          let balanceScore = 0;
+          for (let i = 0; i < n; i++) {
+            const after = playCount[i] + (playing.has(i) ? 1 : 0);
+            const diff = after - idealPlay;
+            balanceScore += diff * diff;
+          }
+          score += balanceScore * weights.playBalance;
+
+          // ② 連続休憩・休憩間隔のばらつき・連続出場
+          for (let i = 0; i < n; i++) {
+            if (playing.has(i)) {
+              // 休憩が理想間隔より遅れている人を出場させ続けるとペナルティ
+              const sinceRest = lastRestMatch[i] >= 0 ? m - lastRestMatch[i] : m + 1;
+              if (sinceRest > idealRestGap) {
+                const overdue = sinceRest - idealRestGap;
+                score += overdue * overdue * weights.restInterval * 0.5;
+              }
+              // 長い連続出場にもペナルティ
+              score += playStreak[i] * playStreak[i] * weights.playStreak;
+            } else {
+              if (restedPrevMatch[i]) score += weights.consecutiveRest;
+              if (lastRestMatch[i] >= 0) {
+                const gap = m - lastRestMatch[i];
+                const diff = gap - idealRestGap;
+                score += diff * diff * weights.restInterval;
+              }
+            }
+          }
+
+          // シードによるばらつき（重複ペナルティを覆さない小さな範囲）
+          score += rng() * weights.random;
+
+          if (score < bestScore) {
+            bestScore = score;
+            best = cand;
+          }
+        }
+
+        // 採用した候補を記録し、状態を更新する
+        const playing = new Set(best.players);
+        const resting = [];
+        for (let i = 0; i < n; i++) {
+          if (playing.has(i)) {
+            playCount[i]++;
+            playStreak[i]++;
+            restedPrevMatch[i] = false;
+          } else {
+            resting.push(i);
+            lastRestMatch[i] = m;
+            playStreak[i] = 0;
+            restedPrevMatch[i] = true;
+          }
+        }
+        matchKeyCounts.set(best.matchKey, (matchKeyCounts.get(best.matchKey) || 0) + 1);
+        pairCounts.set(best.pairKey1, (pairCounts.get(best.pairKey1) || 0) + 1);
+        pairCounts.set(best.pairKey2, (pairCounts.get(best.pairKey2) || 0) + 1);
+        for (const x of best.p1) {
+          for (const y of best.p2) {
+            const key = pairKeyOf(x, y);
+            opponentCounts.set(key, (opponentCounts.get(key) || 0) + 1);
+          }
+        }
+
+        schedule.push({
+          p1: best.p1.slice(),
+          p2: best.p2.slice(),
+          players: best.players.slice(),
+          resting: resting,
+          pairKey1: best.pairKey1,
+          pairKey2: best.pairKey2,
+          matchKey: best.matchKey
+        });
+      }
+
+      return schedule;
+    }
+
+    /**
+     * 統計を計算する: 完全同一試合・ペア重複・出場回数の最大差・連続休憩・
+     * プレイヤー別の出場/休憩回数と休憩した試合番号
+     */
+    function computeStats(schedule, playerCount) {
+      const matchKeyCounts = new Map();
+      const pairCounts = new Map();
+      const players = Array.from({ length: playerCount }, () => ({
+        play: 0, rest: 0, restMatches: []
+      }));
+
+      schedule.forEach((match, idx) => {
+        matchKeyCounts.set(match.matchKey, (matchKeyCounts.get(match.matchKey) || 0) + 1);
+        for (const key of [match.pairKey1, match.pairKey2]) {
+          pairCounts.set(key, (pairCounts.get(key) || 0) + 1);
+        }
+        for (const i of match.players) players[i].play++;
+        for (const i of match.resting) {
+          players[i].rest++;
+          players[i].restMatches.push(idx + 1);
+        }
+      });
+
+      let exactDup = 0;
+      for (const count of matchKeyCounts.values()) exactDup += Math.max(0, count - 1);
+      let pairDup = 0;
+      for (const count of pairCounts.values()) pairDup += Math.max(0, count - 1);
+
+      const playCounts = players.map(p => p.play);
+      const playDiff = playCounts.length
+        ? Math.max(...playCounts) - Math.min(...playCounts)
+        : 0;
+
+      let consecutiveRest = 0;
+      for (const p of players) {
+        for (let i = 1; i < p.restMatches.length; i++) {
+          if (p.restMatches[i] === p.restMatches[i - 1] + 1) consecutiveRest++;
+        }
+      }
+
+      return { exactDup, pairDup, playDiff, consecutiveRest, players };
+    }
+
+    // Node でのテスト用エクスポート（ブラウザでは無効）
+    if (typeof module !== 'undefined' && module.exports) {
+      module.exports = {
+        xmur3, mulberry32, createSeededRandom, generateTimeSeed,
+        generateAllMatchCandidates, generateSchedule, computeStats, BALANCE_WEIGHTS
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. UI制御
+    // -------------------------------------------------------------------------
+    if (typeof document !== 'undefined') {
+      const $ = (id) => document.getElementById(id);
+
+      const playerCountInput = $('playerCount');
+      const matchCountInput = $('matchCount');
+      const restCountHint = $('restCountHint');
+      const avgPlayHint = $('avgPlayHint');
+      const seedInput = $('seedInput');
+      const autoSeedToggle = $('autoSeedToggle');
+      const memberInputsGrid = $('memberInputsGrid');
+      const bulkInputContainer = $('bulkInputContainer');
+      const bulkTextarea = $('bulkTextarea');
+      const resultSection = $('resultSection');
+
+      let currentBalance = 'variety';
+      let memberNames = new Array(15).fill('');
+      let lastSchedule = null;
+      let lastNames = [];
+      let toastTimer = null;
+
+      const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+      const defaultName = (i) => String.fromCharCode(65 + i); // A, B, C, ...
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function getPlayerCount() {
+        const v = parseInt(playerCountInput.value, 10);
+        return clamp(Number.isNaN(v) ? 6 : v, 5, 15);
+      }
+
+      function getMatchCount() {
+        const v = parseInt(matchCountInput.value, 10);
+        return clamp(Number.isNaN(v) ? 10 : v, 1, 50);
+      }
+
+      function updateHints() {
+        const n = getPlayerCount();
+        const m = getMatchCount();
+        restCountHint.textContent = `${n - 4}人`;
+        avgPlayHint.textContent = `約${((m * 4) / n).toFixed(1)}試合`;
+      }
+
+      // メンバー名入力グリッド（入力済みの名前は保持して再生成）
+      function renderMemberInputs() {
+        // 現在の入力値を保存してから作り直す
+        memberInputsGrid.querySelectorAll('input[data-index]').forEach((input) => {
+          memberNames[Number(input.dataset.index)] = input.value;
+        });
+        const n = getPlayerCount();
+        let html = '';
+        for (let i = 0; i < n; i++) {
+          html += `
+            <div class="flex items-center gap-1.5">
+              <span class="shrink-0 w-6 h-6 rounded-full bg-court-100 text-court-800 text-xs font-bold flex items-center justify-center">${defaultName(i)}</span>
+              <input type="text" data-index="${i}" value="${escapeHtml(memberNames[i] || '')}"
+                placeholder="${defaultName(i)}"
+                class="w-full h-9 px-2.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">
+            </div>`;
+        }
+        memberInputsGrid.innerHTML = html;
+        memberInputsGrid.querySelectorAll('input[data-index]').forEach((input) => {
+          input.addEventListener('input', () => {
+            memberNames[Number(input.dataset.index)] = input.value;
+          });
+        });
+      }
+
+      function syncCounts(changedPlayerCount) {
+        playerCountInput.value = getPlayerCount();
+        matchCountInput.value = getMatchCount();
+        updateHints();
+        if (changedPlayerCount) renderMemberInputs();
+      }
+
+      // 人数・試合数のステッパーと入力
+      $('decPlayers').addEventListener('click', () => {
+        playerCountInput.value = clamp(getPlayerCount() - 1, 5, 15);
+        syncCounts(true);
+      });
+      $('incPlayers').addEventListener('click', () => {
+        playerCountInput.value = clamp(getPlayerCount() + 1, 5, 15);
+        syncCounts(true);
+      });
+      $('decMatches').addEventListener('click', () => {
+        matchCountInput.value = clamp(getMatchCount() - 1, 1, 50);
+        syncCounts(false);
+      });
+      $('incMatches').addEventListener('click', () => {
+        matchCountInput.value = clamp(getMatchCount() + 1, 1, 50);
+        syncCounts(false);
+      });
+      playerCountInput.addEventListener('change', () => syncCounts(true));
+      playerCountInput.addEventListener('input', updateHints);
+      matchCountInput.addEventListener('change', () => syncCounts(false));
+      matchCountInput.addEventListener('input', updateHints);
+
+      // 最適化バランスの切り替え
+      const balanceButtons = document.querySelectorAll('.balance-btn');
+      function setBalance(balance) {
+        currentBalance = balance;
+        balanceButtons.forEach((btn) => {
+          const isActive = btn.dataset.balance === balance;
+          btn.classList.toggle('active', isActive);
+          btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+          btn.className = 'balance-btn' + (isActive ? ' active' : '') +
+            ' py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold border transition text-center ' +
+            (isActive
+              ? 'bg-court-600 text-white border-court-600 shadow-xs'
+              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100');
+          const sub = btn.querySelector('span');
+          if (sub) sub.className = 'block text-[10px] font-normal mt-0.5 ' + (isActive ? 'opacity-90' : 'opacity-75');
+        });
+      }
+      balanceButtons.forEach((btn) => {
+        btn.addEventListener('click', () => setBalance(btn.dataset.balance));
+      });
+
+      // 乱数シード
+      function syncSeedInputState() {
+        seedInput.disabled = autoSeedToggle.checked;
+      }
+      autoSeedToggle.addEventListener('change', syncSeedInputState);
+      $('generateSeedBtn').addEventListener('click', () => {
+        seedInput.value = generateTimeSeed();
+        // 生成したシードをそのまま使えるよう、手動指定に切り替える
+        autoSeedToggle.checked = false;
+        syncSeedInputState();
+      });
+
+      // 一括入力
+      $('toggleBulkBtn').addEventListener('click', () => {
+        bulkInputContainer.classList.toggle('hidden');
+        if (!bulkInputContainer.classList.contains('hidden')) bulkTextarea.focus();
+      });
+      $('cancelBulkBtn').addEventListener('click', () => {
+        bulkInputContainer.classList.add('hidden');
+      });
+      $('applyBulkBtn').addEventListener('click', () => {
+        const names = bulkTextarea.value
+          .split(/[\n\r,、，\s　]+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+        if (names.length === 0) {
+          showToast('名前が入力されていません');
+          return;
+        }
+        // 名前の数が現在の人数より多ければ、人数も合わせて増やす（最大15人）
+        if (names.length > getPlayerCount()) {
+          playerCountInput.value = clamp(names.length, 5, 15);
+        }
+        const n = getPlayerCount();
+        for (let i = 0; i < n; i++) {
+          memberNames[i] = names[i] || '';
+        }
+        syncCounts(true);
+        bulkInputContainer.classList.add('hidden');
+        showToast(`${Math.min(names.length, n)}人の名前を反映しました`);
+      });
+
+      $('clearNamesBtn').addEventListener('click', () => {
+        memberNames = new Array(15).fill('');
+        renderMemberInputs();
+      });
+
+      // 表示名の解決（未入力は A, B, C…）
+      function resolveNames(n) {
+        const names = [];
+        for (let i = 0; i < n; i++) {
+          const entered = (memberNames[i] || '').trim();
+          names.push(entered || defaultName(i));
+        }
+        return names;
+      }
+
+      function renderMatches(schedule, names) {
+        const pairText = (pair) => pair.map((i) => escapeHtml(names[i])).join('・');
+        $('matchesList').innerHTML = schedule.map((match, idx) => `
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-slate-50/80 border border-slate-100 rounded-xl px-4 py-3">
+            <span class="shrink-0 text-xs font-bold text-court-700 bg-court-100 px-2.5 py-1 rounded-full text-center">第${idx + 1}試合</span>
+            <div class="flex-1 text-sm sm:text-base font-semibold text-slate-800 text-center">
+              ${pairText(match.p1)}
+              <span class="mx-1.5 text-xs font-bold text-slate-400">vs</span>
+              ${pairText(match.p2)}
+            </div>
+            <div class="shrink-0 text-xs text-slate-500 text-center sm:text-right">
+              休憩: ${match.resting.map((i) => escapeHtml(names[i])).join('、')}
+            </div>
+          </div>`).join('');
+      }
+
+      function renderStats(schedule, names) {
+        const stats = computeStats(schedule, names.length);
+        $('statExactDup').textContent = `${stats.exactDup}回`;
+        $('statPairDup').textContent = `${stats.pairDup}回`;
+        $('statPlayDiff').textContent = `${stats.playDiff}試合`;
+        $('statConsecRest').textContent = `${stats.consecutiveRest}回`;
+        $('statsTableBody').innerHTML = stats.players.map((p, i) => `
+          <tr>
+            <td class="py-2.5 px-3.5 font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(names[i])}</td>
+            <td class="py-2.5 px-3 text-center">${p.play}試合</td>
+            <td class="py-2.5 px-3 text-center">${p.rest}回</td>
+            <td class="py-2.5 px-3.5 text-slate-600">${p.restMatches.length ? p.restMatches.join(', ') : '—'}</td>
+          </tr>`).join('');
+      }
+
+      function buildCopyText(schedule, names) {
+        const pairText = (pair) => pair.map((i) => names[i]).join('・');
+        const lines = ['【テニスダブルス 組み合わせ】'];
+        schedule.forEach((match, idx) => {
+          lines.push(`第${idx + 1}試合: ${pairText(match.p1)} vs ${pairText(match.p2)}（休憩: ${match.resting.map((i) => names[i]).join('、')}）`);
+        });
+        return lines.join('\n');
+      }
+
+      function showToast(message) {
+        const toast = $('toast');
+        $('toastMessage').textContent = message;
+        toast.classList.remove('hidden', 'toast-enter');
+        // アニメーションを再実行させる
+        void toast.offsetWidth;
+        toast.classList.add('toast-enter');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.add('hidden'), 2500);
+      }
+
+      function runGeneration(seed) {
+        syncCounts(true);
+        const n = getPlayerCount();
+        const m = getMatchCount();
+        const names = resolveNames(n);
+        const rng = createSeededRandom(seed);
+        lastSchedule = generateSchedule(n, m, currentBalance, rng);
+        lastNames = names;
+
+        $('resultSummaryBadge').textContent = `${n}人・${m}試合`;
+        $('usedSeedDisplay').textContent = seed;
+        renderMatches(lastSchedule, names);
+        renderStats(lastSchedule, names);
+        resultSection.classList.remove('hidden');
+        resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      $('generateBtn').addEventListener('click', () => {
+        let seed;
+        if (autoSeedToggle.checked) {
+          seed = generateTimeSeed();
+          seedInput.value = seed;
+        } else {
+          seed = seedInput.value.trim() || generateTimeSeed();
+          seedInput.value = seed;
+        }
+        runGeneration(seed);
+      });
+
+      $('reshuffleBtn').addEventListener('click', () => {
+        const seed = generateTimeSeed();
+        seedInput.value = seed;
+        runGeneration(seed);
+      });
+
+      $('copyBtn').addEventListener('click', async () => {
+        if (!lastSchedule) return;
+        const text = buildCopyText(lastSchedule, lastNames);
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('コピーしました');
+        } catch (e) {
+          // Clipboard API が使えない環境向けのフォールバック
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          let ok = false;
+          try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+          document.body.removeChild(textarea);
+          showToast(ok ? 'コピーしました' : 'コピーできませんでした');
+        }
+      });
+
+      // タブ切り替え
+      const tabMatches = $('tabMatches');
+      const tabStats = $('tabStats');
+      function setTab(showStats) {
+        $('panelMatches').classList.toggle('hidden', showStats);
+        $('panelStats').classList.toggle('hidden', !showStats);
+        const activeClass = 'flex-1 py-3.5 px-4 text-sm font-bold text-court-700 border-b-2 border-court-600 bg-white transition';
+        const inactiveClass = 'flex-1 py-3.5 px-4 text-sm font-semibold text-slate-500 hover:text-slate-700 border-b-2 border-transparent transition';
+        tabMatches.className = showStats ? inactiveClass : activeClass;
+        tabStats.className = showStats ? activeClass : inactiveClass;
+      }
+      tabMatches.addEventListener('click', () => setTab(false));
+      tabStats.addEventListener('click', () => setTab(true));
+
+      // 初期化
+      seedInput.value = generateTimeSeed();
+      syncSeedInputState();
+      setBalance('variety');
+      syncCounts(true);
+    }
+  </script>
+</body>
+</html>
