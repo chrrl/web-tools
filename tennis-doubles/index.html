@@ -266,6 +266,15 @@
               </div>
             </div>
           </div>
+          <div id="regeneratePrompt" class="hidden fixed inset-0 z-50 items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="regenerateText">
+            <div class="bg-white rounded-2xl shadow-xl border border-slate-200 px-5 py-5 space-y-4 max-w-sm w-full">
+              <p id="regenerateText" class="text-sm text-slate-800 font-medium leading-relaxed">すでに組み合わせが作成されています。再作成すると、現在の組み合わせと入力済みの結果はリセットされます。よろしいですか？</p>
+              <div class="flex flex-col gap-2">
+                <button type="button" id="regenerateYesBtn" class="w-full px-4 py-3 rounded-xl bg-court-600 hover:bg-court-700 text-white text-sm font-bold transition active:scale-95">再作成する</button>
+                <button type="button" id="regenerateNoBtn" class="w-full px-4 py-3 rounded-xl bg-white border border-slate-300 text-slate-700 text-sm font-semibold transition active:scale-95">キャンセル</button>
+              </div>
+            </div>
+          </div>
           <div id="matchesList" class="space-y-3">
             <!-- JSで動的生成 -->
           </div>
@@ -1183,22 +1192,45 @@
         resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
 
+      let pendingRegenerate = null;
+      function requestRegenerate(action) {
+        if (!lastSchedule) { action(); return; }
+        pendingRegenerate = action;
+        $('regeneratePrompt').classList.remove('hidden');
+        $('regeneratePrompt').classList.add('flex');
+      }
+      function closeRegeneratePrompt() {
+        $('regeneratePrompt').classList.add('hidden');
+        $('regeneratePrompt').classList.remove('flex');
+        pendingRegenerate = null;
+      }
+      $('regenerateYesBtn').addEventListener('click', () => {
+        const action = pendingRegenerate;
+        closeRegeneratePrompt();
+        if (action) action();
+      });
+      $('regenerateNoBtn').addEventListener('click', closeRegeneratePrompt);
+
       $('generateBtn').addEventListener('click', () => {
-        let seed;
-        if (autoSeedToggle.checked) {
-          seed = generateTimeSeed();
-          seedInput.value = seed;
-        } else {
-          seed = seedInput.value.trim() || generateTimeSeed();
-          seedInput.value = seed;
-        }
-        runGeneration(seed);
+        requestRegenerate(() => {
+          let seed;
+          if (autoSeedToggle.checked) {
+            seed = generateTimeSeed();
+            seedInput.value = seed;
+          } else {
+            seed = seedInput.value.trim() || generateTimeSeed();
+            seedInput.value = seed;
+          }
+          runGeneration(seed);
+        });
       });
 
       $('reshuffleBtn').addEventListener('click', () => {
-        const seed = generateTimeSeed();
-        seedInput.value = seed;
-        runGeneration(seed);
+        requestRegenerate(() => {
+          const seed = generateTimeSeed();
+          seedInput.value = seed;
+          runGeneration(seed);
+        });
       });
 
       $('copyBtn').addEventListener('click', async () => {
