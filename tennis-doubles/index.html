@@ -257,6 +257,13 @@
 
         <!-- タブ1: 試合スケジュール -->
         <div id="panelMatches" class="p-4 sm:p-5">
+          <div id="reconsiderPrompt" class="hidden mb-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 space-y-2">
+            <p id="reconsiderText" class="text-sm text-amber-900 font-medium"></p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="reconsiderYesBtn" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition active:scale-95">以降の試合を再検討する</button>
+              <button type="button" id="reconsiderNoBtn" class="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-sm font-semibold transition active:scale-95">このままにする</button>
+            </div>
+          </div>
           <div id="matchesList" class="space-y-3">
             <!-- JSで動的生成 -->
           </div>
@@ -444,7 +451,22 @@
      * rng はシード付き乱数。同点付近の候補は乱数でばらけるため、
      * シードが変われば結果が変わり、同じシードでは完全に再現する。
      */
-    function generateSchedule(playerCount, matchCount, balance, rng) {
+    function normalizeMatch(match, n) {
+      const p1 = match.p1.slice().sort((x, y) => x - y);
+      const p2 = match.p2.slice().sort((x, y) => x - y);
+      const players = [...p1, ...p2].sort((x, y) => x - y);
+      const pairKey1 = `${p1[0]}-${p1[1]}`;
+      const pairKey2 = `${p2[0]}-${p2[1]}`;
+      const sortedKeys = [pairKey1, pairKey2].sort();
+      return {
+        p1, p2, players,
+        resting: Array.from({ length: n }, (_, i) => i).filter((i) => !players.includes(i)),
+        pairKey1, pairKey2,
+        matchKey: `${sortedKeys[0]}_vs_${sortedKeys[1]}`,
+      };
+    }
+
+    function generateSchedule(playerCount, matchCount, balance, rng, prefix) {
       const n = playerCount;
       const weights = BALANCE_WEIGHTS[balance] || BALANCE_WEIGHTS.variety;
       const candidates = generateAllMatchCandidates(n);
@@ -461,7 +483,41 @@
       const pairKeyOf = (x, y) => (x < y ? `${x}-${y}` : `${y}-${x}`);
       const schedule = [];
 
-      for (let m = 0; m < matchCount; m++) {
+      // 確定済みの試合（手入力で変更された分を含む）を状態に反映してから続きを作る
+      const fixed = (prefix || []).slice(0, matchCount).map((match) => normalizeMatch(match, n));
+      function recordMatch(best, m) {
+        const playing = new Set(best.players);
+        const resting = [];
+        for (let i = 0; i < n; i++) {
+          if (playing.has(i)) {
+            playCount[i]++;
+            playStreak[i]++;
+            restedPrevMatch[i] = false;
+          } else {
+            resting.push(i);
+            lastRestMatch[i] = m;
+            playStreak[i] = 0;
+            restedPrevMatch[i] = true;
+          }
+        }
+        matchKeyCounts.set(best.matchKey, (matchKeyCounts.get(best.matchKey) || 0) + 1);
+        pairCounts.set(best.pairKey1, (pairCounts.get(best.pairKey1) || 0) + 1);
+        pairCounts.set(best.pairKey2, (pairCounts.get(best.pairKey2) || 0) + 1);
+        for (const x of best.p1) {
+          for (const y of best.p2) {
+            const key = pairKeyOf(x, y);
+            opponentCounts.set(key, (opponentCounts.get(key) || 0) + 1);
+          }
+        }
+        schedule.push({
+          p1: best.p1.slice(), p2: best.p2.slice(),
+          players: best.players.slice(), resting,
+          pairKey1: best.pairKey1, pairKey2: best.pairKey2, matchKey: best.matchKey,
+        });
+      }
+      fixed.forEach((match, m) => recordMatch(match, m));
+
+      for (let m = fixed.length; m < matchCount; m++) {
         const idealPlay = ((m + 1) * 4) / n; // この試合終了時点の理想出場回数
         let best = null;
         let bestScore = Infinity;
@@ -527,40 +583,7 @@
           }
         }
 
-        // 採用した候補を記録し、状態を更新する
-        const playing = new Set(best.players);
-        const resting = [];
-        for (let i = 0; i < n; i++) {
-          if (playing.has(i)) {
-            playCount[i]++;
-            playStreak[i]++;
-            restedPrevMatch[i] = false;
-          } else {
-            resting.push(i);
-            lastRestMatch[i] = m;
-            playStreak[i] = 0;
-            restedPrevMatch[i] = true;
-          }
-        }
-        matchKeyCounts.set(best.matchKey, (matchKeyCounts.get(best.matchKey) || 0) + 1);
-        pairCounts.set(best.pairKey1, (pairCounts.get(best.pairKey1) || 0) + 1);
-        pairCounts.set(best.pairKey2, (pairCounts.get(best.pairKey2) || 0) + 1);
-        for (const x of best.p1) {
-          for (const y of best.p2) {
-            const key = pairKeyOf(x, y);
-            opponentCounts.set(key, (opponentCounts.get(key) || 0) + 1);
-          }
-        }
-
-        schedule.push({
-          p1: best.p1.slice(),
-          p2: best.p2.slice(),
-          players: best.players.slice(),
-          resting: resting,
-          pairKey1: best.pairKey1,
-          pairKey2: best.pairKey2,
-          matchKey: best.matchKey
-        });
+        recordMatch(best, m);
       }
 
       return schedule;
@@ -925,7 +948,7 @@
         }
       }
 
-      function renderMatches(schedule, names) {
+      function renderMatches(schedule, names, openEditIdx) {
         const rule = RULES[lastRule] || RULES['tb-sudden'];
         const pairText = (pair) => pair.map((i) => escapeHtml(names[i])).join('・');
         $('matchesList').innerHTML = schedule.map((match, idx) => {
@@ -963,6 +986,18 @@
               <span class="text-xs text-slate-500">スコア</span>
               ${scoreControl}
               <span id="resultBadge-${idx}" class="text-[11px] font-semibold text-slate-400">結果未入力</span>
+              <button type="button" data-edit-match="${idx}" class="ml-auto text-xs font-medium text-court-700 bg-court-50 hover:bg-court-100 px-3 py-1.5 rounded-lg transition">出場者を変更</button>
+            </div>
+            <div data-edit-panel="${idx}" class="${openEditIdx === idx ? '' : 'hidden'} bg-white border border-court-200 rounded-xl p-3 space-y-2">
+              <p class="text-xs text-slate-500">出場者を選び直してください。すでにこの試合に出ている人を選ぶと、その人と入れ替わります。休んでいる人を選ぶと交代します。</p>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                ${[match.p1[0], match.p1[1], match.p2[0], match.p2[1]].map((playerIdx, pos) => `
+                  <label class="text-[11px] text-slate-500">${pos < 2 ? 'ペア1' : 'ペア2'}・${pos % 2 + 1}人目
+                    <select data-player-match="${idx}" data-player-pos="${pos}" class="mt-0.5 w-full h-9 px-2 text-sm font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">
+                      ${names.map((name, i) => `<option value="${i}"${i === playerIdx ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+                    </select>
+                  </label>`).join('')}
+              </div>
             </div>
           </div>`;
         }).join('');
@@ -978,7 +1013,7 @@
       function onScoreChanged(idx) {
         updateMatchResult(idx, lastNames);
         if (lastSchedule) renderStats(lastSchedule, lastNames);
-        if (!$('mvpResult').classList.contains('hidden')) renderMvp();
+        if (!$('mvpResult').classList.contains('hidden')) renderMvp(false);
         saveResult(lastSeed);
       }
       $('matchesList').addEventListener('change', (event) => {
@@ -1185,6 +1220,74 @@
         }
       });
 
+      // ---- 出場者の手入力変更と、以降の試合の再検討 ----
+      let pendingReconsiderIdx = null;
+      function showReconsiderPrompt(idx) {
+        if (idx >= lastSchedule.length - 1) {
+          $('reconsiderPrompt').classList.add('hidden');
+          pendingReconsiderIdx = null;
+          return;
+        }
+        pendingReconsiderIdx = idx;
+        const hasLaterScores = matchScores.slice(idx + 1).some((sc) => sc && sc.a !== null && sc.b !== null);
+        $('reconsiderText').textContent =
+          `第${idx + 1}試合の出場者を変更しました。第${idx + 2}試合以降の組み合わせを、この変更を踏まえて作り直しますか？`
+          + (hasLaterScores ? '（作り直すと、以降の試合に入力済みのスコアは消えます）' : '');
+        $('reconsiderPrompt').classList.remove('hidden');
+      }
+      $('matchesList').addEventListener('click', (event) => {
+        const btn = event.target.closest('button[data-edit-match]');
+        if (!btn) return;
+        const panel = document.querySelector(`[data-edit-panel="${btn.dataset.editMatch}"]`);
+        if (panel) panel.classList.toggle('hidden');
+      });
+      $('matchesList').addEventListener('change', (event) => {
+        const select = event.target.closest('select[data-player-match]');
+        if (!select) return;
+        const idx = Number(select.dataset.playerMatch);
+        const pos = Number(select.dataset.playerPos);
+        const chosen = Number(select.value);
+        const match = lastSchedule[idx];
+        const positions = [match.p1[0], match.p1[1], match.p2[0], match.p2[1]];
+        const existingPos = positions.indexOf(chosen);
+        if (existingPos >= 0 && existingPos !== pos) {
+          // すでに出場している人とは位置を入れ替える
+          positions[existingPos] = positions[pos];
+        }
+        positions[pos] = chosen;
+        lastSchedule[idx] = normalizeMatch(
+          { p1: [positions[0], positions[1]], p2: [positions[2], positions[3]] },
+          lastNames.length);
+        saveResult(lastSeed);
+        renderMatches(lastSchedule, lastNames, idx);
+        renderStats(lastSchedule, lastNames);
+        if (!$('mvpResult').classList.contains('hidden')) renderMvp(false);
+        showReconsiderPrompt(idx);
+      });
+      $('reconsiderNoBtn').addEventListener('click', () => {
+        $('reconsiderPrompt').classList.add('hidden');
+        pendingReconsiderIdx = null;
+        showToast('以降の組み合わせはそのままにしました');
+      });
+      $('reconsiderYesBtn').addEventListener('click', () => {
+        if (pendingReconsiderIdx === null) return;
+        const idx = pendingReconsiderIdx;
+        const prefix = lastSchedule.slice(0, idx + 1);
+        const seed = generateTimeSeed();
+        lastSchedule = generateSchedule(lastNames.length, prefix.length + (lastSchedule.length - idx - 1),
+          currentBalance, createSeededRandom(seed), prefix);
+        matchScores = lastSchedule.map((_, i) => (i <= idx ? (matchScores[i] || { a: null, b: null }) : { a: null, b: null }));
+        lastSeed = String(seed);
+        seedInput.value = seed;
+        $('reconsiderPrompt').classList.add('hidden');
+        pendingReconsiderIdx = null;
+        saveResult(lastSeed);
+        renderMatches(lastSchedule, lastNames);
+        renderStats(lastSchedule, lastNames);
+        if (!$('mvpResult').classList.contains('hidden')) renderMvp(false);
+        showToast(`第${idx + 2}試合以降を作り直しました`);
+      });
+
       // ---- 今日のMVP・上位3人 ----
       function computeRanking() {
         const n = lastNames.length;
@@ -1268,7 +1371,7 @@
         return { ranked, enteredCount: entered.length };
       }
 
-      function renderMvp() {
+      function renderMvp(scroll = true) {
         const result = computeRanking();
         const container = $('mvpResult');
         if (!result) {
@@ -1292,7 +1395,7 @@
           </div>`).join('')
           + `<p class="text-[11px] text-slate-400 text-center">入力済み ${result.enteredCount}試合で集計</p>`;
         container.classList.remove('hidden');
-        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (scroll) container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
       $('mvpBtn').addEventListener('click', renderMvp);
 
