@@ -303,6 +303,15 @@
           </div>
         </div>
       </div>
+
+      <!-- MVP発表 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-4 sm:p-5 space-y-4">
+        <button type="button" id="mvpBtn" class="w-full py-3.5 px-6 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-white font-bold text-base shadow-sm hover:shadow transition">
+          今日のMVP・上位3人を発表する
+        </button>
+        <div id="mvpResult" class="hidden space-y-3"></div>
+        <p class="text-[11px] text-slate-400 text-center">順位は 勝ち点（勝3・分1）→ 取得率 → 得失差 → 直接対決 の順で決まります。結果入力済みの試合だけが対象です。</p>
+      </div>
     </section>
   </main>
 
@@ -969,6 +978,7 @@
       function onScoreChanged(idx) {
         updateMatchResult(idx, lastNames);
         if (lastSchedule) renderStats(lastSchedule, lastNames);
+        if (!$('mvpResult').classList.contains('hidden')) renderMvp();
         saveResult(lastSeed);
       }
       $('matchesList').addEventListener('change', (event) => {
@@ -1131,6 +1141,7 @@
         $('usedSeedDisplay').textContent = seed;
         renderMatches(lastSchedule, names);
         renderStats(lastSchedule, names);
+        $('mvpResult').classList.add('hidden');
         resultSection.classList.remove('hidden');
         resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
@@ -1173,6 +1184,109 @@
           showToast(ok ? 'コピーしました' : 'コピーできませんでした');
         }
       });
+
+      // ---- 今日のMVP・上位3人 ----
+      function computeRanking() {
+        const n = lastNames.length;
+        const players = lastNames.map((name, i) => ({
+          index: i, name, played: 0, win: 0, loss: 0, draw: 0,
+          points: 0, got: 0, lost: 0,
+        }));
+        const entered = [];
+        lastSchedule.forEach((match, idx) => {
+          const outcome = matchOutcome(idx);
+          if (outcome === null) return;
+          const score = matchScores[idx];
+          entered.push({ match, idx, outcome, score });
+          const sides = [
+            { pair: match.p1, got: score.a, lost: score.b, result: outcome === 'a' ? 'win' : outcome === 'draw' ? 'draw' : 'loss' },
+            { pair: match.p2, got: score.b, lost: score.a, result: outcome === 'b' ? 'win' : outcome === 'draw' ? 'draw' : 'loss' },
+          ];
+          sides.forEach(({ pair, got, lost, result }) => {
+            pair.forEach((i) => {
+              const pl = players[i];
+              pl.played++;
+              pl[result]++;
+              pl.points += result === 'win' ? 3 : result === 'draw' ? 1 : 0;
+              pl.got += got;
+              pl.lost += lost;
+            });
+          });
+        });
+        if (entered.length === 0) return null;
+        players.forEach((pl) => {
+          pl.rate = (pl.got + pl.lost) > 0 ? pl.got / (pl.got + pl.lost) : 0;
+          pl.diff = pl.got - pl.lost;
+          pl.winRate = pl.played > 0 ? pl.win / pl.played : 0;
+        });
+        // 直接対決: 2人が敵同士だった試合で得た勝ち点の差
+        function headToHead(x, y) {
+          let diff = 0;
+          entered.forEach(({ match, outcome }) => {
+            const xInA = match.p1.includes(x), xInB = match.p2.includes(x);
+            const yInA = match.p1.includes(y), yInB = match.p2.includes(y);
+            if (!((xInA && yInB) || (xInB && yInA))) return;
+            if (outcome === 'draw') return;
+            const xWon = (outcome === 'a' && xInA) || (outcome === 'b' && xInB);
+            diff += xWon ? 1 : -1;
+          });
+          return diff;
+        }
+        // 内部判定: 勝率の低いパートナーと組んで勝った・ポイントを取った分を評価する
+        players.forEach((pl) => { pl.secret = 0; });
+        entered.forEach(({ match, outcome, score }) => {
+          const sides = [
+            { pair: match.p1, got: score.a, lost: score.b, result: outcome === 'a' ? 1 : outcome === 'draw' ? 0.5 : 0 },
+            { pair: match.p2, got: score.b, lost: score.a, result: outcome === 'b' ? 1 : outcome === 'draw' ? 0.5 : 0 },
+          ];
+          sides.forEach(({ pair, got, lost, result }) => {
+            const share = (got + lost) > 0 ? got / (got + lost) : 0;
+            pair.forEach((i) => {
+              const partner = pair.find((j) => j !== i);
+              const partnerWeakness = 1 - players[partner].winRate;
+              players[i].secret += (result * 2 + share) * partnerWeakness;
+            });
+          });
+        });
+        const ranked = players
+          .filter((pl) => pl.played > 0)
+          .sort((x, y) =>
+            y.points - x.points ||
+            y.rate - x.rate ||
+            y.diff - x.diff ||
+            headToHead(y.index, x.index) ||
+            y.secret - x.secret ||
+            x.index - y.index);
+        return { ranked, enteredCount: entered.length };
+      }
+
+      function renderMvp() {
+        const result = computeRanking();
+        const container = $('mvpResult');
+        if (!result) {
+          container.classList.add('hidden');
+          showToast('まだ結果が入力されていません');
+          return;
+        }
+        const isGames = lastRule.startsWith('games');
+        const rateLabel = isGames ? 'ゲーム取得率' : 'ポイント取得率';
+        const medals = ['🥇 MVP', '🥈 2位', '🥉 3位'];
+        const styles = [
+          'bg-amber-50 border-amber-300',
+          'bg-slate-50 border-slate-300',
+          'bg-orange-50 border-orange-200',
+        ];
+        container.innerHTML = result.ranked.slice(0, 3).map((pl, rank) => `
+          <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 border rounded-xl px-4 py-3 ${styles[rank]}">
+            <span class="shrink-0 font-bold text-slate-800">${medals[rank]}</span>
+            <span class="flex-1 text-lg font-bold text-slate-800">${escapeHtml(pl.name)}</span>
+            <span class="text-xs text-slate-600">${pl.win}勝${pl.loss}敗${pl.draw}分・勝ち点${pl.points}・${rateLabel} ${(pl.rate * 100).toFixed(1)}%（${pl.got}-${pl.lost}）</span>
+          </div>`).join('')
+          + `<p class="text-[11px] text-slate-400 text-center">入力済み ${result.enteredCount}試合で集計</p>`;
+        container.classList.remove('hidden');
+        container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      $('mvpBtn').addEventListener('click', renderMvp);
 
       // タブ切り替え
       const tabMatches = $('tabMatches');
