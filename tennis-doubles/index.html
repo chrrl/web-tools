@@ -873,6 +873,44 @@
         toastTimer = setTimeout(() => toast.classList.add('hidden'), 2500);
       }
 
+      // 前回の組み合わせ表もこの端末にだけ保存し、再読み込み時に復活させる
+      const RESULT_STORAGE_KEY = 'tennis-doubles-result-v1';
+      function saveResult(seed) {
+        try {
+          localStorage.setItem(RESULT_STORAGE_KEY, JSON.stringify({
+            schedule: lastSchedule,
+            names: lastNames,
+            seed: String(seed),
+            balance: currentBalance,
+            savedAt: Date.now(),
+          }));
+        } catch (e) { /* 保存できない環境では諦める */ }
+      }
+      function restoreResult() {
+        let data = null;
+        try {
+          const raw = localStorage.getItem(RESULT_STORAGE_KEY);
+          if (raw) data = JSON.parse(raw);
+        } catch (e) { return; }
+        if (!data || !Array.isArray(data.schedule) || !Array.isArray(data.names)) return;
+        const n = data.names.length;
+        const valid = n >= 5 && n <= 15 && data.schedule.length > 0 && data.schedule.every((match) =>
+          match && ['p1', 'p2', 'resting'].every((key) =>
+            Array.isArray(match[key]) && match[key].every((i) => Number.isInteger(i) && i >= 0 && i < n)));
+        if (!valid) return;
+        lastSchedule = data.schedule;
+        lastNames = data.names.map((name) => String(name));
+        if (data.balance) setBalance(data.balance);
+        if (data.seed) seedInput.value = data.seed;
+        matchCountInput.value = clamp(data.schedule.length, 1, 50);
+        updateHints();
+        $('resultSummaryBadge').textContent = `${n}人・${data.schedule.length}試合（前回の結果）`;
+        $('usedSeedDisplay').textContent = data.seed || '';
+        renderMatches(lastSchedule, lastNames);
+        renderStats(lastSchedule, lastNames);
+        resultSection.classList.remove('hidden');
+      }
+
       function runGeneration(seed) {
         syncCounts(true);
         const n = getPlayerCount();
@@ -881,6 +919,7 @@
         const rng = createSeededRandom(seed);
         lastSchedule = generateSchedule(n, m, currentBalance, rng);
         lastNames = names;
+        saveResult(seed);
 
         $('resultSummaryBadge').textContent = `${n}人・${m}試合`;
         $('usedSeedDisplay').textContent = seed;
@@ -948,6 +987,7 @@
       syncSeedInputState();
       setBalance('variety');
       syncCounts(true);
+      restoreResult();
     }
   </script>
 </body>
