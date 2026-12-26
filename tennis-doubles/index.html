@@ -660,26 +660,27 @@
         'tb-sudden': {
           label: 'タイブレーク・サドンデス（7点先取／デュースなし）',
           description: '7点を先に取ったペアの勝ち。6-6の次が決勝点です。スコアは7を先頭に選べます。',
-          options: [7, 6, 5, 4, 3, 2, 1, 0],
-          allowCustom: false,
+          presets: [[7,6],[7,5],[7,4],[7,3],[7,2],[7,1],[7,0],[6,7],[5,7],[4,7],[3,7],[2,7],[1,7],[0,7]],
+          allowCustom: true,
         },
         'tb-deuce': {
           label: 'タイブレーク・アドバンテージ（7点／2点差）',
           description: '7点以上かつ2点差で勝ち。スコアは14まで選べて、それ以上は手入力できます（全角数字もOK）。',
-          options: [7, 8, 6, 9, 5, 10, 4, 11, 3, 12, 2, 13, 1, 14, 0],
+          presets: [[7,5],[7,4],[7,3],[7,2],[7,1],[7,0],[8,6],[9,7],[10,8],[11,9],[12,10],[13,11],[14,12],
+                    [5,7],[4,7],[3,7],[2,7],[1,7],[0,7],[6,8],[7,9],[8,10],[9,11],[10,12],[11,13],[12,14]],
           allowCustom: true,
         },
         'games-first': {
           label: '2ゲーム先取マッチ（2-0・2-1）',
           description: '先に2ゲーム取ったペアの勝ち。スコアは2を先頭に選べます。',
-          options: [2, 1, 0],
-          allowCustom: false,
+          presets: [[2,0],[2,1],[1,2],[0,2]],
+          allowCustom: true,
         },
         'games-draw': {
           label: '2ゲーム制（引き分けあり／2-0・1-1・0-2）',
           description: '2ゲーム行い、取ったゲーム数で判定。1-1は引き分けです。',
-          options: [2, 1, 0],
-          allowCustom: false,
+          presets: [[2,0],[1,1],[0,2]],
+          allowCustom: true,
         },
       };
       const ruleSelect = $('ruleSelect');
@@ -867,14 +868,16 @@
         return names;
       }
 
-      function scoreOptionsHtml(rule, value) {
-        const isCustom = value !== null && value !== undefined && !rule.options.includes(value);
-        let html = `<option value=""${value === null || value === undefined ? ' selected' : ''}>—</option>`;
-        rule.options.forEach((v) => {
-          html += `<option value="${v}"${value === v ? ' selected' : ''}>${v}</option>`;
+      function scoreOptionsHtml(rule, score) {
+        const hasScore = score && score.a !== null && score.a !== undefined && score.b !== null && score.b !== undefined;
+        const isPreset = hasScore && rule.presets.some(([a, b]) => a === score.a && b === score.b);
+        let html = `<option value=""${hasScore ? '' : ' selected'}>— 未入力 —</option>`;
+        rule.presets.forEach(([a, b]) => {
+          const selected = hasScore && score.a === a && score.b === b ? ' selected' : '';
+          html += `<option value="${a}-${b}"${selected}>${a}-${b}</option>`;
         });
         if (rule.allowCustom) {
-          html += `<option value="custom"${isCustom ? ' selected' : ''}>手入力</option>`;
+          html += `<option value="custom"${hasScore && !isPreset ? ' selected' : ''}>手入力…</option>`;
         }
         return html;
       }
@@ -918,17 +921,22 @@
         const pairText = (pair) => pair.map((i) => escapeHtml(names[i])).join('・');
         $('matchesList').innerHTML = schedule.map((match, idx) => {
           const score = matchScores[idx] || { a: null, b: null };
-          const customInput = (side, value) => rule.allowCustom
-            ? `<input type="text" inputmode="numeric" data-custom-match="${idx}" data-custom-side="${side}"
-                 value="${value !== null && value !== undefined && !rule.options.includes(value) ? value : ''}"
-                 placeholder="数字" aria-label="第${idx + 1}試合 手入力スコア"
-                 class="${value !== null && value !== undefined && !rule.options.includes(value) ? '' : 'hidden'} w-14 h-9 px-1 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">`
-            : '';
-          const scoreSelect = (side, value) => `
-            <select data-score-match="${idx}" data-score-side="${side}" aria-label="第${idx + 1}試合 スコア"
-              class="w-16 h-9 px-1 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">
-              ${scoreOptionsHtml(rule, value)}
-            </select>${customInput(side, value)}`;
+          const isPreset = score.a !== null && score.a !== undefined && score.b !== null && score.b !== undefined
+            && rule.presets.some(([a, b]) => a === score.a && b === score.b);
+          const showCustom = score.a !== null && score.a !== undefined && score.b !== null && score.b !== undefined && !isPreset;
+          const customInput = (side, value) => `
+            <input type="text" inputmode="numeric" data-custom-match="${idx}" data-custom-side="${side}"
+              value="${showCustom && value !== null && value !== undefined ? value : ''}"
+              placeholder="数字" aria-label="第${idx + 1}試合 手入力スコア"
+              class="w-14 h-9 px-1 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">`;
+          const scoreControl = `
+            <select data-score-match="${idx}" aria-label="第${idx + 1}試合 スコア"
+              class="w-28 h-9 px-2 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">
+              ${scoreOptionsHtml(rule, score)}
+            </select>
+            <span data-custom-wrap="${idx}" class="${showCustom ? 'flex' : 'hidden'} items-center gap-1">
+              ${customInput('a', score.a)}<span class="text-slate-400 font-bold">-</span>${customInput('b', score.b)}
+            </span>`;
           return `
           <div class="flex flex-col gap-2 bg-slate-50/80 border border-slate-100 rounded-xl px-4 py-3">
             <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -944,9 +952,7 @@
             </div>
             <div class="flex flex-wrap items-center justify-center gap-2">
               <span class="text-xs text-slate-500">スコア</span>
-              ${scoreSelect('a', score.a)}
-              <span class="text-slate-400 font-bold">-</span>
-              ${scoreSelect('b', score.b)}
+              ${scoreControl}
               <span id="resultBadge-${idx}" class="text-[11px] font-semibold text-slate-400">結果未入力</span>
             </div>
           </div>`;
@@ -969,15 +975,24 @@
         const select = event.target.closest('select[data-score-match]');
         if (!select) return;
         const idx = Number(select.dataset.scoreMatch);
-        const side = select.dataset.scoreSide;
         if (!matchScores[idx]) matchScores[idx] = { a: null, b: null };
-        const custom = document.querySelector(`input[data-custom-match="${idx}"][data-custom-side="${side}"]`);
+        const wrap = document.querySelector(`[data-custom-wrap="${idx}"]`);
         if (select.value === 'custom') {
-          if (custom) { custom.classList.remove('hidden'); custom.focus(); }
+          if (wrap) {
+            wrap.classList.remove('hidden');
+            wrap.classList.add('flex');
+            const first = wrap.querySelector('input[data-custom-side="a"]');
+            if (first) first.focus();
+          }
           return;
         }
-        if (custom) custom.classList.add('hidden');
-        matchScores[idx][side] = select.value === '' ? null : parseInt(select.value, 10);
+        if (wrap) { wrap.classList.add('hidden'); wrap.classList.remove('flex'); }
+        if (select.value === '') {
+          matchScores[idx] = { a: null, b: null };
+        } else {
+          const [a, b] = select.value.split('-').map((v) => parseInt(v, 10));
+          matchScores[idx] = { a, b };
+        }
         onScoreChanged(idx);
       });
       $('matchesList').addEventListener('input', (event) => {
