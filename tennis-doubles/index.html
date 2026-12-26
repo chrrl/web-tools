@@ -158,6 +158,18 @@
         </div>
       </div>
 
+      <!-- 試合ルール -->
+      <div class="bg-slate-50/80 rounded-xl p-4 border border-slate-100">
+        <label for="ruleSelect" class="block text-sm font-semibold text-slate-700 mb-2">試合ルール</label>
+        <select id="ruleSelect" class="w-full h-11 px-3 text-sm font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-court-500">
+          <option value="tb-sudden">タイブレーク・サドンデス（7点先取／デュースなし）</option>
+          <option value="tb-deuce">タイブレーク・アドバンテージ（7点／2点差）</option>
+          <option value="games-first">2ゲーム先取マッチ（2-0・2-1）</option>
+          <option value="games-draw">2ゲーム制（引き分けあり／2-0・1-1・0-2）</option>
+        </select>
+        <p id="ruleDescription" class="text-xs text-slate-500 mt-2"></p>
+      </div>
+
       <!-- メンバー名入力 -->
       <div class="space-y-3 pt-1">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -280,6 +292,7 @@
                   <th class="py-3 px-3.5 font-semibold whitespace-nowrap">メンバー</th>
                   <th class="py-3 px-3 font-semibold text-center whitespace-nowrap">出場</th>
                   <th class="py-3 px-3 font-semibold text-center whitespace-nowrap">休憩</th>
+                  <th class="py-3 px-3 font-semibold text-center whitespace-nowrap">勝-敗-分</th>
                   <th class="py-3 px-3.5 font-semibold whitespace-nowrap">休憩した試合番号（等間隔の確認）</th>
                 </tr>
               </thead>
@@ -643,6 +656,38 @@
       }
 
       const savedMembers = loadSavedMembers();
+      const RULES = {
+        'tb-sudden': {
+          label: 'タイブレーク・サドンデス（7点先取／デュースなし）',
+          description: '7点を先に取ったペアの勝ち。6-6の次が決勝点です。スコアは7を先頭に選べます。',
+          options: [7, 6, 5, 4, 3, 2, 1, 0],
+          allowCustom: false,
+        },
+        'tb-deuce': {
+          label: 'タイブレーク・アドバンテージ（7点／2点差）',
+          description: '7点以上かつ2点差で勝ち。スコアは14まで選べて、それ以上は手入力できます（全角数字もOK）。',
+          options: [7, 8, 6, 9, 5, 10, 4, 11, 3, 12, 2, 13, 1, 14, 0],
+          allowCustom: true,
+        },
+        'games-first': {
+          label: '2ゲーム先取マッチ（2-0・2-1）',
+          description: '先に2ゲーム取ったペアの勝ち。スコアは2を先頭に選べます。',
+          options: [2, 1, 0],
+          allowCustom: false,
+        },
+        'games-draw': {
+          label: '2ゲーム制（引き分けあり／2-0・1-1・0-2）',
+          description: '2ゲーム行い、取ったゲーム数で判定。1-1は引き分けです。',
+          options: [2, 1, 0],
+          allowCustom: false,
+        },
+      };
+      const ruleSelect = $('ruleSelect');
+      const ruleDescription = $('ruleDescription');
+      let lastRule = 'tb-sudden';
+      let lastSeed = '';
+      let matchScores = []; // [{a: number|null, b: number|null}, ...]
+
       let currentBalance = 'variety';
       let memberNames = new Array(15).fill('');
       if (savedMembers) {
@@ -822,24 +867,146 @@
         return names;
       }
 
-      function renderMatches(schedule, names) {
-        const pairText = (pair) => pair.map((i) => escapeHtml(names[i])).join('・');
-        $('matchesList').innerHTML = schedule.map((match, idx) => `
-          <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-slate-50/80 border border-slate-100 rounded-xl px-4 py-3">
-            <span class="shrink-0 text-xs font-bold text-court-700 bg-court-100 px-2.5 py-1 rounded-full text-center">第${idx + 1}試合</span>
-            <div class="flex-1 text-sm sm:text-base font-semibold text-slate-800 text-center">
-              ${pairText(match.p1)}
-              <span class="mx-1.5 text-xs font-bold text-slate-400">vs</span>
-              ${pairText(match.p2)}
-            </div>
-            <div class="shrink-0 text-xs text-slate-500 text-center sm:text-right">
-              休憩: ${match.resting.map((i) => escapeHtml(names[i])).join('、')}
-            </div>
-          </div>`).join('');
+      function scoreOptionsHtml(rule, value) {
+        const isCustom = value !== null && value !== undefined && !rule.options.includes(value);
+        let html = `<option value=""${value === null || value === undefined ? ' selected' : ''}>—</option>`;
+        rule.options.forEach((v) => {
+          html += `<option value="${v}"${value === v ? ' selected' : ''}>${v}</option>`;
+        });
+        if (rule.allowCustom) {
+          html += `<option value="custom"${isCustom ? ' selected' : ''}>手入力</option>`;
+        }
+        return html;
       }
+
+      function matchOutcome(idx) {
+        const score = matchScores[idx];
+        if (!score || score.a === null || score.a === undefined || score.b === null || score.b === undefined) return null;
+        if (score.a > score.b) return 'a';
+        if (score.b > score.a) return 'b';
+        return 'draw';
+      }
+
+      function updateMatchResult(idx, names) {
+        const badge = $(`resultBadge-${idx}`);
+        if (!badge) return;
+        const outcome = matchOutcome(idx);
+        const match = lastSchedule[idx];
+        const pairName = (pair) => pair.map((i) => names[i]).join('・');
+        const pairA = $(`pair-${idx}-a`);
+        const pairB = $(`pair-${idx}-b`);
+        [pairA, pairB].forEach((el) => {
+          if (el) el.className = 'px-1 rounded';
+        });
+        if (outcome === null) {
+          badge.textContent = '結果未入力';
+          badge.className = 'text-[11px] font-semibold text-slate-400';
+        } else if (outcome === 'draw') {
+          badge.textContent = '引き分け';
+          badge.className = 'text-[11px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full';
+        } else {
+          const winnerPair = outcome === 'a' ? match.p1 : match.p2;
+          badge.textContent = `${pairName(winnerPair)} の勝ち`;
+          badge.className = 'text-[11px] font-bold text-court-700 bg-court-100 px-2 py-0.5 rounded-full';
+          const winnerEl = outcome === 'a' ? pairA : pairB;
+          if (winnerEl) winnerEl.className = 'px-1 rounded bg-court-100 text-court-800';
+        }
+      }
+
+      function renderMatches(schedule, names) {
+        const rule = RULES[lastRule] || RULES['tb-sudden'];
+        const pairText = (pair) => pair.map((i) => escapeHtml(names[i])).join('・');
+        $('matchesList').innerHTML = schedule.map((match, idx) => {
+          const score = matchScores[idx] || { a: null, b: null };
+          const customInput = (side, value) => rule.allowCustom
+            ? `<input type="text" inputmode="numeric" data-custom-match="${idx}" data-custom-side="${side}"
+                 value="${value !== null && value !== undefined && !rule.options.includes(value) ? value : ''}"
+                 placeholder="数字" aria-label="第${idx + 1}試合 手入力スコア"
+                 class="${value !== null && value !== undefined && !rule.options.includes(value) ? '' : 'hidden'} w-14 h-9 px-1 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">`
+            : '';
+          const scoreSelect = (side, value) => `
+            <select data-score-match="${idx}" data-score-side="${side}" aria-label="第${idx + 1}試合 スコア"
+              class="w-16 h-9 px-1 text-center text-sm font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-court-500">
+              ${scoreOptionsHtml(rule, value)}
+            </select>${customInput(side, value)}`;
+          return `
+          <div class="flex flex-col gap-2 bg-slate-50/80 border border-slate-100 rounded-xl px-4 py-3">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <span class="shrink-0 text-xs font-bold text-court-700 bg-court-100 px-2.5 py-1 rounded-full text-center">第${idx + 1}試合</span>
+              <div class="flex-1 text-sm sm:text-base font-semibold text-slate-800 text-center">
+                <span id="pair-${idx}-a" class="px-1 rounded">${pairText(match.p1)}</span>
+                <span class="mx-1.5 text-xs font-bold text-slate-400">vs</span>
+                <span id="pair-${idx}-b" class="px-1 rounded">${pairText(match.p2)}</span>
+              </div>
+              <div class="shrink-0 text-xs text-slate-500 text-center sm:text-right">
+                休憩: ${match.resting.map((i) => escapeHtml(names[i])).join('、')}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <span class="text-xs text-slate-500">スコア</span>
+              ${scoreSelect('a', score.a)}
+              <span class="text-slate-400 font-bold">-</span>
+              ${scoreSelect('b', score.b)}
+              <span id="resultBadge-${idx}" class="text-[11px] font-semibold text-slate-400">結果未入力</span>
+            </div>
+          </div>`;
+        }).join('');
+        schedule.forEach((_, idx) => updateMatchResult(idx, names));
+      }
+
+      // スコア入力（イベント委譲。全角数字は半角に変換して受け付ける）
+      function normalizeDigits(str) {
+        return String(str)
+          .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+          .replace(/[^0-9]/g, '');
+      }
+      function onScoreChanged(idx) {
+        updateMatchResult(idx, lastNames);
+        if (lastSchedule) renderStats(lastSchedule, lastNames);
+        saveResult(lastSeed);
+      }
+      $('matchesList').addEventListener('change', (event) => {
+        const select = event.target.closest('select[data-score-match]');
+        if (!select) return;
+        const idx = Number(select.dataset.scoreMatch);
+        const side = select.dataset.scoreSide;
+        if (!matchScores[idx]) matchScores[idx] = { a: null, b: null };
+        const custom = document.querySelector(`input[data-custom-match="${idx}"][data-custom-side="${side}"]`);
+        if (select.value === 'custom') {
+          if (custom) { custom.classList.remove('hidden'); custom.focus(); }
+          return;
+        }
+        if (custom) custom.classList.add('hidden');
+        matchScores[idx][side] = select.value === '' ? null : parseInt(select.value, 10);
+        onScoreChanged(idx);
+      });
+      $('matchesList').addEventListener('input', (event) => {
+        const input = event.target.closest('input[data-custom-match]');
+        if (!input) return;
+        const idx = Number(input.dataset.customMatch);
+        const side = input.dataset.customSide;
+        const normalized = normalizeDigits(input.value);
+        if (input.value !== normalized) input.value = normalized;
+        if (!matchScores[idx]) matchScores[idx] = { a: null, b: null };
+        matchScores[idx][side] = normalized === '' ? null : parseInt(normalized, 10);
+        onScoreChanged(idx);
+      });
 
       function renderStats(schedule, names) {
         const stats = computeStats(schedule, names.length);
+        const records = names.map(() => ({ win: 0, loss: 0, draw: 0 }));
+        schedule.forEach((match, idx) => {
+          const outcome = matchOutcome(idx);
+          if (outcome === null) return;
+          if (outcome === 'draw') {
+            [...match.p1, ...match.p2].forEach((i) => records[i].draw++);
+          } else {
+            const winners = outcome === 'a' ? match.p1 : match.p2;
+            const losers = outcome === 'a' ? match.p2 : match.p1;
+            winners.forEach((i) => records[i].win++);
+            losers.forEach((i) => records[i].loss++);
+          }
+        });
         $('statExactDup').textContent = `${stats.exactDup}回`;
         $('statPairDup').textContent = `${stats.pairDup}回`;
         $('statPlayDiff').textContent = `${stats.playDiff}試合`;
@@ -849,15 +1016,25 @@
             <td class="py-2.5 px-3.5 font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(names[i])}</td>
             <td class="py-2.5 px-3 text-center">${p.play}試合</td>
             <td class="py-2.5 px-3 text-center">${p.rest}回</td>
+            <td class="py-2.5 px-3 text-center font-semibold">${records[i].win}-${records[i].loss}-${records[i].draw}</td>
             <td class="py-2.5 px-3.5 text-slate-600">${p.restMatches.length ? p.restMatches.join(', ') : '—'}</td>
           </tr>`).join('');
       }
 
       function buildCopyText(schedule, names) {
         const pairText = (pair) => pair.map((i) => names[i]).join('・');
-        const lines = ['【テニスダブルス 組み合わせ】'];
+        const rule = RULES[lastRule] || RULES['tb-sudden'];
+        const lines = ['【テニスダブルス 組み合わせ】', `ルール: ${rule.label}`];
         schedule.forEach((match, idx) => {
-          lines.push(`第${idx + 1}試合: ${pairText(match.p1)} vs ${pairText(match.p2)}（休憩: ${match.resting.map((i) => names[i]).join('、')}）`);
+          const score = matchScores[idx];
+          const outcome = matchOutcome(idx);
+          let resultText = '';
+          if (outcome !== null && score) {
+            resultText = outcome === 'draw'
+              ? ` ${score.a}-${score.b} 引き分け`
+              : ` ${score.a}-${score.b}（${pairText(outcome === 'a' ? match.p1 : match.p2)} の勝ち）`;
+          }
+          lines.push(`第${idx + 1}試合: ${pairText(match.p1)} vs ${pairText(match.p2)}${resultText}（休憩: ${match.resting.map((i) => names[i]).join('、')}）`);
         });
         return lines.join('\n');
       }
@@ -882,6 +1059,8 @@
             names: lastNames,
             seed: String(seed),
             balance: currentBalance,
+            rule: lastRule,
+            scores: matchScores,
             savedAt: Date.now(),
           }));
         } catch (e) { /* 保存できない環境では諦める */ }
@@ -900,6 +1079,15 @@
         if (!valid) return;
         lastSchedule = data.schedule;
         lastNames = data.names.map((name) => String(name));
+        lastRule = RULES[data.rule] ? data.rule : 'tb-sudden';
+        ruleSelect.value = lastRule;
+        updateRuleDescription();
+        lastSeed = data.seed || '';
+        matchScores = data.schedule.map((_, idx) => {
+          const sc = Array.isArray(data.scores) ? data.scores[idx] : null;
+          const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+          return sc ? { a: num(sc.a), b: num(sc.b) } : { a: null, b: null };
+        });
         if (data.balance) setBalance(data.balance);
         if (data.seed) seedInput.value = data.seed;
         matchCountInput.value = clamp(data.schedule.length, 1, 50);
@@ -919,6 +1107,9 @@
         const rng = createSeededRandom(seed);
         lastSchedule = generateSchedule(n, m, currentBalance, rng);
         lastNames = names;
+        lastRule = RULES[ruleSelect.value] ? ruleSelect.value : 'tb-sudden';
+        lastSeed = String(seed);
+        matchScores = lastSchedule.map(() => ({ a: null, b: null }));
         saveResult(seed);
 
         $('resultSummaryBadge').textContent = `${n}人・${m}試合`;
@@ -982,7 +1173,14 @@
       tabMatches.addEventListener('click', () => setTab(false));
       tabStats.addEventListener('click', () => setTab(true));
 
+      function updateRuleDescription() {
+        const rule = RULES[ruleSelect.value] || RULES['tb-sudden'];
+        ruleDescription.textContent = rule.description + '（組み合わせ作成時に確定します）';
+      }
+      ruleSelect.addEventListener('change', updateRuleDescription);
+
       // 初期化
+      updateRuleDescription();
       seedInput.value = generateTimeSeed();
       syncSeedInputState();
       setBalance('variety');
